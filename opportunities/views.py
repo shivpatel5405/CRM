@@ -1,15 +1,19 @@
-from django.shortcuts import render, get_object_or_404, redirect
+from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db.models import Q, Sum
 from django.core.paginator import Paginator
+from accounts.decorators import manager_required, scope_queryset_for_user, get_scoped_object_or_403
 from .models import Opportunity
 from .forms import OpportunityForm
 
 
 @login_required
 def opportunity_list_view(request):
-    queryset = Opportunity.objects.select_related('customer', 'assigned_to').all()
+    queryset = scope_queryset_for_user(
+        Opportunity.objects.select_related('customer', 'assigned_to').all(),
+        request.user
+    )
 
     query = request.GET.get('q', '').strip()
     if query:
@@ -43,7 +47,11 @@ def opportunity_list_view(request):
 
 @login_required
 def opportunity_detail_view(request, pk):
-    opportunity = get_object_or_404(Opportunity.objects.select_related('customer', 'assigned_to'), pk=pk)
+    opportunity = get_scoped_object_or_403(
+        Opportunity.objects.select_related('customer', 'assigned_to'),
+        request.user,
+        pk=pk
+    )
     tasks = opportunity.tasks.all()
     notes = opportunity.crm_notes.select_related('author').all()
     return render(request, 'opportunities/opportunity_detail.html', {
@@ -56,38 +64,38 @@ def opportunity_detail_view(request, pk):
 @login_required
 def opportunity_create_view(request):
     if request.method == 'POST':
-        form = OpportunityForm(request.POST)
+        form = OpportunityForm(request.POST, user=request.user)
         if form.is_valid():
             opportunity = form.save(commit=False)
-            if not opportunity.assigned_to:
+            if not request.user.is_manager() or not opportunity.assigned_to:
                 opportunity.assigned_to = request.user
             opportunity.save()
             messages.success(request, f"Opportunity '{opportunity.name}' created successfully!")
             return redirect('opportunity-detail', pk=opportunity.pk)
     else:
-        form = OpportunityForm(initial={'assigned_to': request.user})
+        form = OpportunityForm(initial={'assigned_to': request.user}, user=request.user)
 
     return render(request, 'opportunities/opportunity_form.html', {'form': form, 'title': 'Create Opportunity'})
 
 
 @login_required
 def opportunity_update_view(request, pk):
-    opportunity = get_object_or_404(Opportunity, pk=pk)
+    opportunity = get_scoped_object_or_403(Opportunity, request.user, pk=pk)
     if request.method == 'POST':
-        form = OpportunityForm(request.POST, instance=opportunity)
+        form = OpportunityForm(request.POST, instance=opportunity, user=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, f"Opportunity '{opportunity.name}' updated successfully!")
             return redirect('opportunity-detail', pk=opportunity.pk)
     else:
-        form = OpportunityForm(instance=opportunity)
+        form = OpportunityForm(instance=opportunity, user=request.user)
 
     return render(request, 'opportunities/opportunity_form.html', {'form': form, 'title': f'Edit Opportunity: {opportunity.name}'})
 
 
-@login_required
+@manager_required
 def opportunity_delete_view(request, pk):
-    opportunity = get_object_or_404(Opportunity, pk=pk)
+    opportunity = get_scoped_object_or_403(Opportunity, request.user, pk=pk)
     if request.method == 'POST':
         name = opportunity.name
         opportunity.delete()

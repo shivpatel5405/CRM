@@ -1,9 +1,10 @@
-from django.shortcuts import render, get_object_or_404, redirect
+from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db.models import Q
 from django.core.paginator import Paginator
 from django.db import transaction
+from accounts.decorators import manager_required, scope_queryset_for_user, get_scoped_object_or_403
 from .models import Lead
 from .forms import LeadForm
 from customers.models import Customer, Contact
@@ -11,7 +12,10 @@ from customers.models import Customer, Contact
 
 @login_required
 def lead_list_view(request):
-    queryset = Lead.objects.select_related('assigned_to').all()
+    queryset = scope_queryset_for_user(
+        Lead.objects.select_related('assigned_to').all(),
+        request.user
+    )
 
     query = request.GET.get('q', '').strip()
     if query:
@@ -49,7 +53,10 @@ def lead_list_view(request):
 @login_required
 def lead_pipeline_view(request):
     """Kanban Pipeline View displaying leads by stage."""
-    leads = Lead.objects.select_related('assigned_to').all()
+    leads = scope_queryset_for_user(
+        Lead.objects.select_related('assigned_to').all(),
+        request.user
+    )
     pipeline = {}
     for stage_code, stage_label in Lead.Status.choices:
         pipeline[stage_code] = {
@@ -62,45 +69,49 @@ def lead_pipeline_view(request):
 
 @login_required
 def lead_detail_view(request, pk):
-    lead = get_object_or_404(Lead.objects.select_related('assigned_to'), pk=pk)
+    lead = get_scoped_object_or_403(
+        Lead.objects.select_related('assigned_to'),
+        request.user,
+        pk=pk
+    )
     return render(request, 'leads/lead_detail.html', {'lead': lead})
 
 
 @login_required
 def lead_create_view(request):
     if request.method == 'POST':
-        form = LeadForm(request.POST)
+        form = LeadForm(request.POST, user=request.user)
         if form.is_valid():
             lead = form.save(commit=False)
-            if not lead.assigned_to:
+            if not request.user.is_manager() or not lead.assigned_to:
                 lead.assigned_to = request.user
             lead.save()
             messages.success(request, f"Lead '{lead.title}' created successfully!")
             return redirect('lead-detail', pk=lead.pk)
     else:
-        form = LeadForm(initial={'assigned_to': request.user})
+        form = LeadForm(initial={'assigned_to': request.user}, user=request.user)
 
     return render(request, 'leads/lead_form.html', {'form': form, 'title': 'Create New Lead'})
 
 
 @login_required
 def lead_update_view(request, pk):
-    lead = get_object_or_404(Lead, pk=pk)
+    lead = get_scoped_object_or_403(Lead, request.user, pk=pk)
     if request.method == 'POST':
-        form = LeadForm(request.POST, instance=lead)
+        form = LeadForm(request.POST, instance=lead, user=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, f"Lead '{lead.title}' updated successfully!")
             return redirect('lead-detail', pk=lead.pk)
     else:
-        form = LeadForm(instance=lead)
+        form = LeadForm(instance=lead, user=request.user)
 
     return render(request, 'leads/lead_form.html', {'form': form, 'title': f'Edit Lead: {lead.title}'})
 
 
-@login_required
+@manager_required
 def lead_delete_view(request, pk):
-    lead = get_object_or_404(Lead, pk=pk)
+    lead = get_scoped_object_or_403(Lead, request.user, pk=pk)
     if request.method == 'POST':
         title = lead.title
         lead.delete()
@@ -113,7 +124,7 @@ def lead_delete_view(request, pk):
 @login_required
 def convert_lead_to_customer_view(request, pk):
     """Business Logic: Convert a Lead into an Active Customer record."""
-    lead = get_object_or_404(Lead, pk=pk)
+    lead = get_scoped_object_or_403(Lead, request.user, pk=pk)
 
     if request.method == 'POST':
         with transaction.atomic():

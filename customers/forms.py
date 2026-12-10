@@ -1,8 +1,9 @@
 from django import forms
+from accounts.forms import AssignedToRoleMixin
 from .models import Customer, Contact, Note
 
 
-class CustomerForm(forms.ModelForm):
+class CustomerForm(AssignedToRoleMixin, forms.ModelForm):
     class Meta:
         model = Customer
         fields = ('name', 'email', 'phone', 'company', 'address', 'status', 'assigned_to')

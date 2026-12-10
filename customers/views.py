@@ -1,15 +1,19 @@
-from django.shortcuts import render, get_object_or_404, redirect
+from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db.models import Q
 from django.core.paginator import Paginator
+from accounts.decorators import manager_required, scope_queryset_for_user, get_scoped_object_or_403
 from .models import Customer, Contact, Note
 from .forms import CustomerForm, ContactForm, NoteForm
 
 
 @login_required
 def customer_list_view(request):
-    queryset = Customer.objects.select_related('assigned_to').all()
+    queryset = scope_queryset_for_user(
+        Customer.objects.select_related('assigned_to').all(),
+        request.user
+    )
 
     # Search query
     query = request.GET.get('q', '').strip()
@@ -48,7 +52,11 @@ def customer_list_view(request):
 
 @login_required
 def customer_detail_view(request, pk):
-    customer = get_object_or_404(Customer.objects.select_related('assigned_to'), pk=pk)
+    customer = get_scoped_object_or_403(
+        Customer.objects.select_related('assigned_to'),
+        request.user,
+        pk=pk
+    )
     contacts = customer.contacts.all()
     notes = customer.crm_notes.select_related('author').all()
     opportunities = customer.opportunities.all()
@@ -72,38 +80,38 @@ def customer_detail_view(request, pk):
 @login_required
 def customer_create_view(request):
     if request.method == 'POST':
-        form = CustomerForm(request.POST)
+        form = CustomerForm(request.POST, user=request.user)
         if form.is_valid():
             customer = form.save(commit=False)
-            if not customer.assigned_to:
+            if not request.user.is_manager() or not customer.assigned_to:
                 customer.assigned_to = request.user
             customer.save()
             messages.success(request, f"Customer '{customer.name}' created successfully!")
             return redirect('customer-detail', pk=customer.pk)
     else:
-        form = CustomerForm(initial={'assigned_to': request.user})
+        form = CustomerForm(initial={'assigned_to': request.user}, user=request.user)
 
     return render(request, 'customers/customer_form.html', {'form': form, 'title': 'Create Customer'})
 
 
 @login_required
 def customer_update_view(request, pk):
-    customer = get_object_or_404(Customer, pk=pk)
+    customer = get_scoped_object_or_403(Customer, request.user, pk=pk)
     if request.method == 'POST':
-        form = CustomerForm(request.POST, instance=customer)
+        form = CustomerForm(request.POST, instance=customer, user=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, f"Customer '{customer.name}' updated successfully!")
             return redirect('customer-detail', pk=customer.pk)
     else:
-        form = CustomerForm(instance=customer)
+        form = CustomerForm(instance=customer, user=request.user)
 
     return render(request, 'customers/customer_form.html', {'form': form, 'title': f'Edit Customer: {customer.name}'})
 
 
-@login_required
+@manager_required
 def customer_delete_view(request, pk):
-    customer = get_object_or_404(Customer, pk=pk)
+    customer = get_scoped_object_or_403(Customer, request.user, pk=pk)
     if request.method == 'POST':
         name = customer.name
         customer.delete()
@@ -115,7 +123,7 @@ def customer_delete_view(request, pk):
 
 @login_required
 def add_contact_view(request, pk):
-    customer = get_object_or_404(Customer, pk=pk)
+    customer = get_scoped_object_or_403(Customer, request.user, pk=pk)
     if request.method == 'POST':
         form = ContactForm(request.POST)
         if form.is_valid():
@@ -130,7 +138,7 @@ def add_contact_view(request, pk):
 
 @login_required
 def add_note_view(request, pk):
-    customer = get_object_or_404(Customer, pk=pk)
+    customer = get_scoped_object_or_403(Customer, request.user, pk=pk)
     if request.method == 'POST':
         form = NoteForm(request.POST)
         if form.is_valid():

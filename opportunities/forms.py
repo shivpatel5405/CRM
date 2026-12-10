@@ -1,8 +1,15 @@
 from django import forms
+from accounts.forms import AssignedToRoleMixin
+from customers.models import Customer
 from .models import Opportunity
 
 
-class OpportunityForm(forms.ModelForm):
+class OpportunityForm(AssignedToRoleMixin, forms.ModelForm):
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, user=user, **kwargs)
+        if user is not None and not user.is_manager():
+            self.fields['customer'].queryset = Customer.objects.filter(assigned_to=user)
+
     class Meta:
         model = Opportunity
         fields = (

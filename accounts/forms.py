@@ -32,3 +32,17 @@ class UserProfileForm(forms.ModelForm):
             'phone': forms.TextInput(attrs={'class': 'form-control'}),
             'bio': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
         }
+
+
+class AssignedToRoleMixin:
+    """Locks 'assigned_to' to the current user for Sales Representatives."""
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if user is not None and not user.is_manager() and 'assigned_to' in self.fields:
+            self.fields['assigned_to'].queryset = User.objects.filter(pk=user.pk)
+            self.fields['assigned_to'].initial = user
+            self.fields['assigned_to'].disabled = True
+            self.fields['assigned_to'].help_text = (
+                "Only Managers can assign or reassign records to other team members."
+            )

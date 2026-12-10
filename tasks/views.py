@@ -1,16 +1,21 @@
-from django.shortcuts import render, get_object_or_404, redirect
+from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db.models import Q
 from django.utils import timezone
 from django.core.paginator import Paginator
+from accounts.decorators import manager_required, scope_queryset_for_user, get_scoped_object_or_403
 from .models import Task
 from .forms import TaskForm
 
 
 @login_required
 def task_list_view(request):
-    queryset = Task.objects.select_related('assigned_to', 'customer', 'lead', 'opportunity').all()
+    base_queryset = scope_queryset_for_user(
+        Task.objects.select_related('assigned_to', 'customer', 'lead', 'opportunity').all(),
+        request.user
+    )
+    queryset = base_queryset
 
     query = request.GET.get('q', '').strip()
     if query:
@@ -33,7 +38,7 @@ def task_list_view(request):
     if type_filter:
         queryset = queryset.filter(task_type=type_filter)
 
-    overdue_count = Task.objects.filter(due_date__lt=timezone.now(), status__in=[Task.Status.PENDING, Task.Status.IN_PROGRESS]).count()
+    overdue_count = base_queryset.filter(due_date__lt=timezone.now(), status__in=[Task.Status.PENDING, Task.Status.IN_PROGRESS]).count()
 
     paginator = Paginator(queryset, 10)
     page_number = request.GET.get('page')
@@ -55,45 +60,52 @@ def task_list_view(request):
 
 @login_required
 def task_detail_view(request, pk):
-    task = get_object_or_404(Task.objects.select_related('assigned_to', 'customer', 'lead', 'opportunity'), pk=pk)
+    task = get_scoped_object_or_403(
+        Task.objects.select_related('assigned_to', 'customer', 'lead', 'opportunity'),
+        request.user,
+        pk=pk
+    )
     return render(request, 'tasks/task_detail.html', {'task': task})
 
 
 @login_required
 def task_create_view(request):
     if request.method == 'POST':
-        form = TaskForm(request.POST)
+        form = TaskForm(request.POST, user=request.user)
         if form.is_valid():
             task = form.save(commit=False)
-            if not task.assigned_to:
+            if not request.user.is_manager() or not task.assigned_to:
                 task.assigned_to = request.user
             task.save()
             messages.success(request, f"Task '{task.title}' created successfully!")
             return redirect('task-list')
     else:
-        form = TaskForm(initial={'assigned_to': request.user, 'due_date': timezone.now() + timezone.timedelta(days=1)})
+        form = TaskForm(
+            initial={'assigned_to': request.user, 'due_date': timezone.now() + timezone.timedelta(days=1)},
+            user=request.user
+        )
 
     return render(request, 'tasks/task_form.html', {'form': form, 'title': 'Create New Task'})
 
 
 @login_required
 def task_update_view(request, pk):
-    task = get_object_or_404(Task, pk=pk)
+    task = get_scoped_object_or_403(Task, request.user, pk=pk)
     if request.method == 'POST':
-        form = TaskForm(request.POST, instance=task)
+        form = TaskForm(request.POST, instance=task, user=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, f"Task '{task.title}' updated successfully!")
             return redirect('task-list')
     else:
-        form = TaskForm(instance=task)
+        form = TaskForm(instance=task, user=request.user)
 
     return render(request, 'tasks/task_form.html', {'form': form, 'title': f'Edit Task: {task.title}'})
 
 
-@login_required
+@manager_required
 def task_delete_view(request, pk):
-    task = get_object_or_404(Task, pk=pk)
+    task = get_scoped_object_or_403(Task, request.user, pk=pk)
     if request.method == 'POST':
         title = task.title
         task.delete()
@@ -105,7 +117,7 @@ def task_delete_view(request, pk):
 
 @login_required
 def toggle_task_status_view(request, pk):
-    task = get_object_or_404(Task, pk=pk)
+    task = get_scoped_object_or_403(Task, request.user, pk=pk)
     if task.status == Task.Status.COMPLETED:
         task.status = Task.Status.PENDING
         messages.info(request, f"Task '{task.title}' marked as Pending.")

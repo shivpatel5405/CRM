@@ -96,7 +96,9 @@
                             <div class="btn-group btn-group-sm">
                                 <a href="{% url 'customer-detail' customer.pk %}" class="btn btn-outline-primary" title="View"><i class="bi bi-eye"></i></a>
                                 <a href="{% url 'customer-update' customer.pk %}" class="btn btn-outline-secondary" title="Edit"><i class="bi bi-pencil"></i></a>
+                                {% if user.is_manager %}
                                 <a href="{% url 'customer-delete' customer.pk %}" class="btn btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></a>
+                                {% endif %}
                             </div>
                         </td>
                     </tr>

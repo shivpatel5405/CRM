@@ -1,8 +1,9 @@
 from django import forms
+from accounts.forms import AssignedToRoleMixin
 from .models import Lead
 
 
-class LeadForm(forms.ModelForm):
+class LeadForm(AssignedToRoleMixin, forms.ModelForm):
     class Meta:
         model = Lead
         fields = (

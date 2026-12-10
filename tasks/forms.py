@@ -1,8 +1,19 @@
 from django import forms
+from accounts.forms import AssignedToRoleMixin
+from customers.models import Customer
+from leads.models import Lead
+from opportunities.models import Opportunity
 from .models import Task
 
 
-class TaskForm(forms.ModelForm):
+class TaskForm(AssignedToRoleMixin, forms.ModelForm):
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, user=user, **kwargs)
+        if user is not None and not user.is_manager():
+            self.fields['customer'].queryset = Customer.objects.filter(assigned_to=user)
+            self.fields['lead'].queryset = Lead.objects.filter(assigned_to=user)
+            self.fields['opportunity'].queryset = Opportunity.objects.filter(assigned_to=user)
+
     class Meta:
         model = Task
         fields = (
